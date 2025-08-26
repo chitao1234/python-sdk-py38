@@ -1,3 +1,5 @@
+from typing import Union
+
 import anyio
 import pytest
 
@@ -79,27 +81,27 @@ async def test_client_session_initialize():
 
     # Create a message handler to catch exceptions
     async def message_handler(
-        message: RequestResponder[types.ServerRequest, types.ClientResult]
-        | types.ServerNotification
-        | Exception,
+        message: Union[
+            RequestResponder[types.ServerRequest, types.ClientResult],
+            types.ServerNotification,
+            Exception,
+        ],
     ) -> None:
         if isinstance(message, Exception):
             raise message
 
-    async with (
-        ClientSession(
-            server_to_client_receive,
-            client_to_server_send,
-            message_handler=message_handler,
-        ) as session,
-        anyio.create_task_group() as tg,
-        client_to_server_send,
-        client_to_server_receive,
-        server_to_client_send,
+    async with ClientSession(
         server_to_client_receive,
-    ):
-        tg.start_soon(mock_server)
-        result = await session.initialize()
+        client_to_server_send,
+        message_handler=message_handler,
+    ) as session:
+        async with anyio.create_task_group() as tg:
+            async with client_to_server_send:
+                async with client_to_server_receive:
+                    async with server_to_client_send:
+                        async with server_to_client_receive:
+                            tg.start_soon(mock_server)
+                            result = await session.initialize()
 
     # Assert the result
     assert isinstance(result, InitializeResult)

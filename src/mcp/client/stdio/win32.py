@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import TextIO
+from typing import Dict, List, TextIO, Union
 
 import anyio
 from anyio.abc import Process
@@ -46,10 +46,10 @@ def get_windows_executable_command(command: str) -> str:
 
 async def create_windows_process(
     command: str,
-    args: list[str],
-    env: dict[str, str] | None = None,
+    args: List[str],
+    env: Union[Dict[str, str], None] = None,
     errlog: TextIO = sys.stderr,
-    cwd: Path | str | None = None,
+    cwd: Union[Union[Path, str], None] = None,
 ):
     """
     Creates a subprocess in a Windows-compatible way.

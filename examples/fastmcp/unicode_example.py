@@ -3,6 +3,8 @@ Example FastMCP server that uses Unicode characters in various places to help te
 Unicode handling in tools and inspectors.
 """
 
+from typing import List
+
 from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP()
@@ -23,7 +25,7 @@ def hello_unicode(name: str = "世界", greeting: str = "¡Hola") -> str:
 
 
 @mcp.tool(description="🎨 Tool that returns a list of emoji categories")
-def list_emoji_categories() -> list[str]:
+def list_emoji_categories() -> List[str]:
     """Returns a list of emoji categories with emoji examples."""
     return [
         "😀 Smileys & Emotion",

@@ -2,15 +2,14 @@
 
 import inspect
 import json
-from collections.abc import Awaitable, Callable, Sequence
-from typing import Any, Literal
+from typing import Any, Awaitable, Callable, Dict, List, Literal, Sequence, Union
 
 import pydantic_core
 from pydantic import BaseModel, Field, TypeAdapter, validate_call
 
 from mcp.types import EmbeddedResource, ImageContent, TextContent
 
-CONTENT_TYPES = TextContent | ImageContent | EmbeddedResource
+CONTENT_TYPES = Union[TextContent, ImageContent, EmbeddedResource]
 
 
 class Message(BaseModel):
@@ -19,7 +18,7 @@ class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: CONTENT_TYPES
 
-    def __init__(self, content: str | CONTENT_TYPES, **kwargs: Any):
+    def __init__(self, content: Union[str, CONTENT_TYPES], **kwargs: Any):
         if isinstance(content, str):
             content = TextContent(type="text", text=content)
         super().__init__(content=content, **kwargs)
@@ -30,7 +29,7 @@ class UserMessage(Message):
 
     role: Literal["user", "assistant"] = "user"
 
-    def __init__(self, content: str | CONTENT_TYPES, **kwargs: Any):
+    def __init__(self, content: Union[str, CONTENT_TYPES], **kwargs: Any):
         super().__init__(content=content, **kwargs)
 
 
@@ -39,25 +38,25 @@ class AssistantMessage(Message):
 
     role: Literal["user", "assistant"] = "assistant"
 
-    def __init__(self, content: str | CONTENT_TYPES, **kwargs: Any):
+    def __init__(self, content: Union[str, CONTENT_TYPES], **kwargs: Any):
         super().__init__(content=content, **kwargs)
 
 
-message_validator = TypeAdapter[UserMessage | AssistantMessage](
-    UserMessage | AssistantMessage
+message_validator = TypeAdapter[Union[UserMessage, AssistantMessage]](
+    Union[UserMessage, AssistantMessage]
 )
 
-SyncPromptResult = (
-    str | Message | dict[str, Any] | Sequence[str | Message | dict[str, Any]]
-)
-PromptResult = SyncPromptResult | Awaitable[SyncPromptResult]
+SyncPromptResult = Union[
+    str, Message, Dict[str, Any], Sequence[Union[str, Message, Dict[str, Any]]]
+]
+PromptResult = Union[SyncPromptResult, Awaitable[SyncPromptResult]]
 
 
 class PromptArgument(BaseModel):
     """An argument that can be passed to a prompt."""
 
     name: str = Field(description="Name of the argument")
-    description: str | None = Field(
+    description: Union[str, None] = Field(
         None, description="Description of what the argument does"
     )
     required: bool = Field(
@@ -69,20 +68,22 @@ class Prompt(BaseModel):
     """A prompt template that can be rendered with parameters."""
 
     name: str = Field(description="Name of the prompt")
-    description: str | None = Field(
+    description: Union[str, None] = Field(
         None, description="Description of what the prompt does"
     )
-    arguments: list[PromptArgument] | None = Field(
+    arguments: Union[List[PromptArgument], None] = Field(
         None, description="Arguments that can be passed to the prompt"
     )
-    fn: Callable[..., PromptResult | Awaitable[PromptResult]] = Field(exclude=True)
+    fn: Callable[..., Union[PromptResult, Awaitable[PromptResult]]] = Field(
+        exclude=True
+    )
 
     @classmethod
     def from_function(
         cls,
-        fn: Callable[..., PromptResult | Awaitable[PromptResult]],
-        name: str | None = None,
-        description: str | None = None,
+        fn: Callable[..., Union[PromptResult, Awaitable[PromptResult]]],
+        name: Union[str, None] = None,
+        description: Union[str, None] = None,
     ) -> "Prompt":
         """Create a Prompt from a function.
 
@@ -101,7 +102,7 @@ class Prompt(BaseModel):
         parameters = TypeAdapter(fn).json_schema()
 
         # Convert parameters to PromptArguments
-        arguments: list[PromptArgument] = []
+        arguments: List[PromptArgument] = []
         if "properties" in parameters:
             for param_name, param in parameters["properties"].items():
                 required = param_name in parameters.get("required", [])
@@ -123,7 +124,9 @@ class Prompt(BaseModel):
             fn=fn,
         )
 
-    async def render(self, arguments: dict[str, Any] | None = None) -> list[Message]:
+    async def render(
+        self, arguments: Union[Dict[str, Any], None] = None
+    ) -> List[Message]:
         """Render the prompt with arguments."""
         # Validate required arguments
         if self.arguments:
@@ -140,11 +143,11 @@ class Prompt(BaseModel):
                 result = await result
 
             # Validate messages
-            if not isinstance(result, list | tuple):
+            if not isinstance(result, (list, tuple)):
                 result = [result]
 
             # Convert result to messages
-            messages: list[Message] = []
+            messages: List[Message] = []
             for msg in result:  # type: ignore[reportUnknownVariableType]
                 try:
                     if isinstance(msg, Message):

@@ -1,3 +1,5 @@
+from typing import Dict, List, Optional
+
 import anyio
 import click
 import mcp.types as types
@@ -5,8 +7,8 @@ from mcp.server.lowlevel import Server
 
 
 def create_messages(
-    context: str | None = None, topic: str | None = None
-) -> list[types.PromptMessage]:
+    context: Optional[str] = None, topic: Optional[str] = None
+) -> List[types.PromptMessage]:
     """Create the messages for the prompt."""
     messages = []
 
@@ -49,7 +51,7 @@ def main(port: int, transport: str) -> int:
     app = Server("mcp-simple-prompt")
 
     @app.list_prompts()
-    async def list_prompts() -> list[types.Prompt]:
+    async def list_prompts() -> List[types.Prompt]:
         return [
             types.Prompt(
                 name="simple",
@@ -72,7 +74,7 @@ def main(port: int, transport: str) -> int:
 
     @app.get_prompt()
     async def get_prompt(
-        name: str, arguments: dict[str, str] | None = None
+        name: str, arguments: Optional[Dict[str, str]] = None
     ) -> types.GetPromptResult:
         if name != "simple":
             raise ValueError(f"Unknown prompt: {name}")

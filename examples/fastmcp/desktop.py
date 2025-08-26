@@ -5,6 +5,7 @@ A simple example that exposes the desktop directory as a resource.
 """
 
 from pathlib import Path
+from typing import List
 
 from mcp.server.fastmcp import FastMCP
 
@@ -13,7 +14,7 @@ mcp = FastMCP("Demo")
 
 
 @mcp.resource("dir://desktop")
-def desktop() -> list[str]:
+def desktop() -> List[str]:
     """List the files in the user's desktop"""
     desktop = Path.home() / "Desktop"
     return [str(f) for f in desktop.iterdir()]

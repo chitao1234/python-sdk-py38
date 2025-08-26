@@ -1,6 +1,6 @@
-from collections.abc import Iterable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Iterable
 
 import pytest
 from pydantic import AnyUrl, FileUrl

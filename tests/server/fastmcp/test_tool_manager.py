@@ -1,5 +1,6 @@
 import json
 import logging
+from typing import List, Optional, Union
 
 import pytest
 from pydantic import BaseModel
@@ -164,7 +165,7 @@ class TestCallTools:
 
     @pytest.mark.anyio
     async def test_call_tool_with_list_int_input(self):
-        def sum_vals(vals: list[int]) -> int:
+        def sum_vals(vals: List[int]) -> int:
             return sum(vals)
 
         manager = ToolManager()
@@ -177,7 +178,7 @@ class TestCallTools:
 
     @pytest.mark.anyio
     async def test_call_tool_with_list_str_or_str_input(self):
-        def concat_strs(vals: list[str] | str) -> str:
+        def concat_strs(vals: Union[List[str], str]) -> str:
             return vals if isinstance(vals, str) else "".join(vals)
 
         manager = ToolManager()
@@ -200,10 +201,10 @@ class TestCallTools:
             class Shrimp(BaseModel):
                 name: str
 
-            shrimp: list[Shrimp]
+            shrimp: List[Shrimp]
             x: None
 
-        def name_shrimp(tank: MyShrimpTank, ctx: Context) -> list[str]:
+        def name_shrimp(tank: MyShrimpTank, ctx: Context) -> List[str]:
             return [x.name for x in tank.shrimp]
 
         manager = ToolManager()
@@ -295,7 +296,7 @@ class TestContextHandling:
         """Test that context is optional when calling tools."""
         from mcp.server.fastmcp import Context
 
-        def tool_with_context(x: int, ctx: Context | None = None) -> str:
+        def tool_with_context(x: int, ctx: Optional[Context] = None) -> str:
             return str(x)
 
         manager = ToolManager()

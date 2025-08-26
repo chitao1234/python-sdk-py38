@@ -1,3 +1,5 @@
+from typing import Union
+
 import anyio
 import pytest
 
@@ -29,9 +31,11 @@ async def test_server_session_initialize():
 
     # Create a message handler to catch exceptions
     async def message_handler(
-        message: RequestResponder[types.ServerRequest, types.ClientResult]
-        | types.ServerNotification
-        | Exception,
+        message: Union[
+            RequestResponder[types.ServerRequest, types.ClientResult],
+            types.ServerNotification,
+            Exception,
+        ],
     ) -> None:
         if isinstance(message, Exception):
             raise message
@@ -61,17 +65,15 @@ async def test_server_session_initialize():
                     return
 
     try:
-        async with (
-            ClientSession(
-                server_to_client_receive,
-                client_to_server_send,
-                message_handler=message_handler,
-            ) as client_session,
-            anyio.create_task_group() as tg,
-        ):
-            tg.start_soon(run_server)
+        async with ClientSession(
+            server_to_client_receive,
+            client_to_server_send,
+            message_handler=message_handler,
+        ) as client_session:
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(run_server)
 
-            await client_session.initialize()
+                await client_session.initialize()
     except anyio.ClosedResourceError:
         pass
 

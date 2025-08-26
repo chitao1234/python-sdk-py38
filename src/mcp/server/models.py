@@ -3,6 +3,8 @@ This module provides simpler types to use with the server for managing prompts
 and tools.
 """
 
+from typing import Union
+
 from pydantic import BaseModel
 
 from mcp.types import (
@@ -14,4 +16,4 @@ class InitializationOptions(BaseModel):
     server_name: str
     server_version: str
     capabilities: ServerCapabilities
-    instructions: str | None = None
+    instructions: Union[str, None] = None

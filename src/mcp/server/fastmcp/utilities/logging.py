@@ -1,7 +1,7 @@
 """Logging utilities for FastMCP."""
 
 import logging
-from typing import Literal
+from typing import List, Literal
 
 
 def get_logger(name: str) -> logging.Logger:
@@ -24,7 +24,7 @@ def configure_logging(
     Args:
         level: the log level to use
     """
-    handlers: list[logging.Handler] = []
+    handlers: List[logging.Handler] = []
     try:
         from rich.console import Console
         from rich.logging import RichHandler

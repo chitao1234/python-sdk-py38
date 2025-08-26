@@ -1,3 +1,5 @@
+from typing import List, Union
+
 import anyio
 import click
 import mcp.types as types
@@ -23,7 +25,7 @@ def main(port: int, transport: str) -> int:
     app = Server("mcp-simple-resource")
 
     @app.list_resources()
-    async def list_resources() -> list[types.Resource]:
+    async def list_resources() -> List[types.Resource]:
         return [
             types.Resource(
                 uri=FileUrl(f"file:///{name}.txt"),
@@ -35,7 +37,7 @@ def main(port: int, transport: str) -> int:
         ]
 
     @app.read_resource()
-    async def read_resource(uri: FileUrl) -> str | bytes:
+    async def read_resource(uri: FileUrl) -> Union[str, bytes]:
         name = uri.path.replace(".txt", "").lstrip("/")
 
         if name not in SAMPLE_RESOURCES:

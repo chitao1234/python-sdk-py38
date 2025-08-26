@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import List, Literal, Union
 
 import pytest
 
@@ -15,7 +15,7 @@ from mcp.types import (
 
 class LoggingCollector:
     def __init__(self):
-        self.log_messages: list[LoggingMessageNotificationParams] = []
+        self.log_messages: List[LoggingMessageNotificationParams] = []
 
     async def __call__(self, params: LoggingMessageNotificationParams) -> None:
         self.log_messages.append(params)
@@ -49,9 +49,11 @@ async def test_logging_callback():
 
     # Create a message handler to catch exceptions
     async def message_handler(
-        message: RequestResponder[types.ServerRequest, types.ClientResult]
-        | types.ServerNotification
-        | Exception,
+        message: Union[
+            RequestResponder[types.ServerRequest, types.ClientResult],
+            types.ServerNotification,
+            Exception,
+        ],
     ) -> None:
         if isinstance(message, Exception):
             raise message

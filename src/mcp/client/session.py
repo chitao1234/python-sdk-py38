@@ -1,5 +1,5 @@
 from datetime import timedelta
-from typing import Any, Protocol
+from typing import Any, Dict, Protocol, Union
 
 import anyio.lowlevel
 from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
@@ -16,13 +16,13 @@ class SamplingFnT(Protocol):
         self,
         context: RequestContext["ClientSession", Any],
         params: types.CreateMessageRequestParams,
-    ) -> types.CreateMessageResult | types.ErrorData: ...
+    ) -> Union[types.CreateMessageResult, types.ErrorData]: ...
 
 
 class ListRootsFnT(Protocol):
     async def __call__(
         self, context: RequestContext["ClientSession", Any]
-    ) -> types.ListRootsResult | types.ErrorData: ...
+    ) -> Union[types.ListRootsResult, types.ErrorData]: ...
 
 
 class LoggingFnT(Protocol):
@@ -35,16 +35,20 @@ class LoggingFnT(Protocol):
 class MessageHandlerFnT(Protocol):
     async def __call__(
         self,
-        message: RequestResponder[types.ServerRequest, types.ClientResult]
-        | types.ServerNotification
-        | Exception,
+        message: Union[
+            RequestResponder[types.ServerRequest, types.ClientResult],
+            types.ServerNotification,
+            Exception,
+        ],
     ) -> None: ...
 
 
 async def _default_message_handler(
-    message: RequestResponder[types.ServerRequest, types.ClientResult]
-    | types.ServerNotification
-    | Exception,
+    message: Union[
+        RequestResponder[types.ServerRequest, types.ClientResult],
+        types.ServerNotification,
+        Exception,
+    ],
 ) -> None:
     await anyio.lowlevel.checkpoint()
 
@@ -52,7 +56,7 @@ async def _default_message_handler(
 async def _default_sampling_callback(
     context: RequestContext["ClientSession", Any],
     params: types.CreateMessageRequestParams,
-) -> types.CreateMessageResult | types.ErrorData:
+) -> Union[types.CreateMessageResult, types.ErrorData]:
     return types.ErrorData(
         code=types.INVALID_REQUEST,
         message="Sampling not supported",
@@ -61,7 +65,7 @@ async def _default_sampling_callback(
 
 async def _default_list_roots_callback(
     context: RequestContext["ClientSession", Any],
-) -> types.ListRootsResult | types.ErrorData:
+) -> Union[types.ListRootsResult, types.ErrorData]:
     return types.ErrorData(
         code=types.INVALID_REQUEST,
         message="List roots not supported",
@@ -74,8 +78,8 @@ async def _default_logging_callback(
     pass
 
 
-ClientResponse: TypeAdapter[types.ClientResult | types.ErrorData] = TypeAdapter(
-    types.ClientResult | types.ErrorData
+ClientResponse: TypeAdapter[Union[types.ClientResult, types.ErrorData]] = TypeAdapter(
+    Union[types.ClientResult, types.ErrorData]
 )
 
 
@@ -90,13 +94,13 @@ class ClientSession(
 ):
     def __init__(
         self,
-        read_stream: MemoryObjectReceiveStream[types.JSONRPCMessage | Exception],
+        read_stream: MemoryObjectReceiveStream[Union[types.JSONRPCMessage, Exception]],
         write_stream: MemoryObjectSendStream[types.JSONRPCMessage],
-        read_timeout_seconds: timedelta | None = None,
-        sampling_callback: SamplingFnT | None = None,
-        list_roots_callback: ListRootsFnT | None = None,
-        logging_callback: LoggingFnT | None = None,
-        message_handler: MessageHandlerFnT | None = None,
+        read_timeout_seconds: Union[timedelta, None] = None,
+        sampling_callback: Union[SamplingFnT, None] = None,
+        list_roots_callback: Union[ListRootsFnT, None] = None,
+        logging_callback: Union[LoggingFnT, None] = None,
+        message_handler: Union[MessageHandlerFnT, None] = None,
     ) -> None:
         super().__init__(
             read_stream,
@@ -163,7 +167,10 @@ class ClientSession(
         )
 
     async def send_progress_notification(
-        self, progress_token: str | int, progress: float, total: float | None = None
+        self,
+        progress_token: Union[str, int],
+        progress: float,
+        total: Union[float, None] = None,
     ) -> None:
         """Send a progress notification."""
         await self.send_notification(
@@ -250,7 +257,7 @@ class ClientSession(
         )
 
     async def call_tool(
-        self, name: str, arguments: dict[str, Any] | None = None
+        self, name: str, arguments: Union[Dict[str, Any], None] = None
     ) -> types.CallToolResult:
         """Send a tools/call request."""
         return await self.send_request(
@@ -275,7 +282,7 @@ class ClientSession(
         )
 
     async def get_prompt(
-        self, name: str, arguments: dict[str, str] | None = None
+        self, name: str, arguments: Union[Dict[str, str], None] = None
     ) -> types.GetPromptResult:
         """Send a prompts/get request."""
         return await self.send_request(
@@ -290,8 +297,8 @@ class ClientSession(
 
     async def complete(
         self,
-        ref: types.ResourceReference | types.PromptReference,
-        argument: dict[str, str],
+        ref: Union[types.ResourceReference, types.PromptReference],
+        argument: Dict[str, str],
     ) -> types.CompleteResult:
         """Send a completion/complete request."""
         return await self.send_request(
@@ -338,30 +345,32 @@ class ClientSession(
             lifespan_context=None,
         )
 
-        match responder.request.root:
-            case types.CreateMessageRequest(params=params):
-                with responder:
-                    response = await self._sampling_callback(ctx, params)
-                    client_response = ClientResponse.validate_python(response)
-                    await responder.respond(client_response)
+        if isinstance(responder.request.root, types.CreateMessageRequest):
+            params = responder.request.root.params
+            with responder:
+                response = await self._sampling_callback(ctx, params)
+                client_response = ClientResponse.validate_python(response)
+                await responder.respond(client_response)
 
-            case types.ListRootsRequest():
-                with responder:
-                    response = await self._list_roots_callback(ctx)
-                    client_response = ClientResponse.validate_python(response)
-                    await responder.respond(client_response)
+        elif isinstance(responder.request.root, types.ListRootsRequest):
+            with responder:
+                response = await self._list_roots_callback(ctx)
+                client_response = ClientResponse.validate_python(response)
+                await responder.respond(client_response)
 
-            case types.PingRequest():
-                with responder:
-                    return await responder.respond(
-                        types.ClientResult(root=types.EmptyResult())
-                    )
+        elif isinstance(responder.request.root, types.PingRequest):
+            with responder:
+                return await responder.respond(
+                    types.ClientResult(root=types.EmptyResult())
+                )
 
     async def _handle_incoming(
         self,
-        req: RequestResponder[types.ServerRequest, types.ClientResult]
-        | types.ServerNotification
-        | Exception,
+        req: Union[
+            RequestResponder[types.ServerRequest, types.ClientResult],
+            types.ServerNotification,
+            Exception,
+        ],
     ) -> None:
         """Handle incoming messages by forwarding to the message handler."""
         await self._message_handler(req)
@@ -371,8 +380,8 @@ class ClientSession(
     ) -> None:
         """Handle notifications from the server."""
         # Process specific notification types
-        match notification.root:
-            case types.LoggingMessageNotification(params=params):
-                await self._logging_callback(params)
-            case _:
-                pass
+        if isinstance(notification.root, types.LoggingMessageNotification):
+            params = notification.root.params
+            await self._logging_callback(params)
+        else:
+            pass

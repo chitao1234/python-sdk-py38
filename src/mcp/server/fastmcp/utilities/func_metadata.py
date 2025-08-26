@@ -1,16 +1,22 @@
 import inspect
 import json
-from collections.abc import Awaitable, Callable, Sequence
 from typing import (
-    Annotated,
     Any,
+    Awaitable,
+    Callable,
+    Dict,
     ForwardRef,
+    Sequence,
+    Tuple,
+    Type,
+    Union,
 )
 
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, create_model
 from pydantic._internal._typing_extra import eval_type_backport
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
+from typing_extensions import Annotated
 
 from mcp.server.fastmcp.exceptions import InvalidSignature
 from mcp.server.fastmcp.utilities.logging import get_logger
@@ -21,12 +27,12 @@ logger = get_logger(__name__)
 class ArgModelBase(BaseModel):
     """A model representing the arguments to a function."""
 
-    def model_dump_one_level(self) -> dict[str, Any]:
+    def model_dump_one_level(self) -> Dict[str, Any]:
         """Return a dict of the model's fields, one level deep.
 
         That is, sub-models etc are not dumped - they are kept as pydantic models.
         """
-        kwargs: dict[str, Any] = {}
+        kwargs: Dict[str, Any] = {}
         for field_name in self.model_fields.keys():
             kwargs[field_name] = getattr(self, field_name)
         return kwargs
@@ -37,17 +43,17 @@ class ArgModelBase(BaseModel):
 
 
 class FuncMetadata(BaseModel):
-    arg_model: Annotated[type[ArgModelBase], WithJsonSchema(None)]
+    arg_model: Annotated[Type[ArgModelBase], WithJsonSchema(None)]
     # We can add things in the future like
     #  - Maybe some args are excluded from attempting to parse from JSON
     #  - Maybe some args are special (like context) for dependency injection
 
     async def call_fn_with_arg_validation(
         self,
-        fn: Callable[..., Any] | Awaitable[Any],
+        fn: Union[Callable[..., Any], Awaitable[Any]],
         fn_is_async: bool,
-        arguments_to_validate: dict[str, Any],
-        arguments_to_pass_directly: dict[str, Any] | None,
+        arguments_to_validate: Dict[str, Any],
+        arguments_to_pass_directly: Union[Dict[str, Any], None],
     ) -> Any:
         """Call the given function with arguments validated and injected.
 
@@ -58,7 +64,7 @@ class FuncMetadata(BaseModel):
         arguments_parsed_model = self.arg_model.model_validate(arguments_pre_parsed)
         arguments_parsed_dict = arguments_parsed_model.model_dump_one_level()
 
-        arguments_parsed_dict |= arguments_to_pass_directly or {}
+        arguments_parsed_dict.update(arguments_to_pass_directly or {})
 
         if fn_is_async:
             if isinstance(fn, Awaitable):
@@ -68,7 +74,7 @@ class FuncMetadata(BaseModel):
             return fn(**arguments_parsed_dict)
         raise TypeError("fn must be either Callable or Awaitable")
 
-    def pre_parse_json(self, data: dict[str, Any]) -> dict[str, Any]:
+    def pre_parse_json(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Pre-parse data from JSON.
 
         Return a dict with same keys as input but with values parsed from JSON
@@ -88,7 +94,11 @@ class FuncMetadata(BaseModel):
                     pre_parsed = json.loads(data[field_name])
                 except json.JSONDecodeError:
                     continue  # Not JSON - skip
-                if isinstance(pre_parsed, str | int | float):
+                if (
+                    isinstance(pre_parsed, str)
+                    or isinstance(pre_parsed, int)
+                    or isinstance(pre_parsed, float)
+                ):
                     # This is likely that the raw value is e.g. `"hello"` which we
                     # Should really be parsed as '"hello"' in Python - but if we parse
                     # it as JSON it'll turn into just 'hello'. So we skip it.
@@ -127,7 +137,7 @@ def func_metadata(
     """
     sig = _get_typed_signature(func)
     params = sig.parameters
-    dynamic_pydantic_model_params: dict[str, Any] = {}
+    dynamic_pydantic_model_params: Dict[str, Any] = {}
     globalns = getattr(func, "__globals__", {})
     for param in params.values():
         if param.name.startswith("_"):
@@ -176,10 +186,10 @@ def func_metadata(
     return resp
 
 
-def _get_typed_annotation(annotation: Any, globalns: dict[str, Any]) -> Any:
+def _get_typed_annotation(annotation: Any, globalns: Dict[str, Any]) -> Any:
     def try_eval_type(
-        value: Any, globalns: dict[str, Any], localns: dict[str, Any]
-    ) -> tuple[Any, bool]:
+        value: Any, globalns: Dict[str, Any], localns: Dict[str, Any]
+    ) -> Tuple[Any, bool]:
         try:
             return eval_type_backport(value, globalns, localns), True
         except NameError:

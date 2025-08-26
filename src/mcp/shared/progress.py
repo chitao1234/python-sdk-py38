@@ -1,7 +1,6 @@
-from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Generic
+from typing import Generator, Generic, Union
 
 from pydantic import BaseModel
 
@@ -19,7 +18,7 @@ from mcp.types import ProgressToken
 
 class Progress(BaseModel):
     progress: float
-    total: float | None
+    total: Union[float, None]
 
 
 @dataclass
@@ -40,7 +39,7 @@ class ProgressContext(
         ReceiveNotificationT,
     ]
     progress_token: ProgressToken
-    total: float | None
+    total: Union[float, None]
     current: float = field(default=0.0, init=False)
 
     async def progress(self, amount: float) -> None:
@@ -63,7 +62,7 @@ def progress(
         ],
         LifespanContextT,
     ],
-    total: float | None = None,
+    total: Union[float, None] = None,
 ) -> Generator[
     ProgressContext[
         SendRequestT,

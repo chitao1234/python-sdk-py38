@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import List
 
 import pytest
 
@@ -29,7 +30,7 @@ def mcp() -> FastMCP:
 @pytest.fixture(autouse=True)
 def resources(mcp: FastMCP, test_dir: Path) -> FastMCP:
     @mcp.resource("dir://test_dir")
-    def list_test_dir() -> list[str]:
+    def list_test_dir() -> List[str]:
         """List the files in the test directory"""
         return [str(f) for f in test_dir.iterdir()]
 

@@ -1,5 +1,7 @@
 """Tests for example servers"""
 
+from typing import List
+
 import pytest
 from pytest_examples import CodeExample, EvalExample, find_examples
 
@@ -75,10 +77,10 @@ async def test_desktop(monkeypatch):
 
 @pytest.mark.parametrize("example", find_examples("README.md"), ids=str)
 def test_docs_examples(example: CodeExample, eval_example: EvalExample):
-    ruff_ignore: list[str] = ["F841", "I001"]
+    ruff_ignore: List[str] = ["F841", "I001"]
 
     eval_example.set_config(
-        ruff_ignore=ruff_ignore, target_version="py310", line_length=88
+        ruff_ignore=ruff_ignore, target_version="py38", line_length=88
     )
 
     if eval_example.update_examples:  # pragma: no cover

@@ -2,6 +2,7 @@ import argparse
 import logging
 import sys
 from functools import partial
+from typing import List, Tuple, Union
 from urllib.parse import urlparse
 
 import anyio
@@ -24,9 +25,11 @@ logger = logging.getLogger("client")
 
 
 async def message_handler(
-    message: RequestResponder[types.ServerRequest, types.ClientResult]
-    | types.ServerNotification
-    | Exception,
+    message: Union[
+        RequestResponder[types.ServerRequest, types.ClientResult],
+        types.ServerNotification,
+        Exception,
+    ],
 ) -> None:
     if isinstance(message, Exception):
         logger.error("Error: %s", message)
@@ -36,7 +39,7 @@ async def message_handler(
 
 
 async def run_session(
-    read_stream: MemoryObjectReceiveStream[JSONRPCMessage | Exception],
+    read_stream: MemoryObjectReceiveStream[Union[JSONRPCMessage, Exception]],
     write_stream: MemoryObjectSendStream[JSONRPCMessage],
 ):
     async with ClientSession(
@@ -47,7 +50,7 @@ async def run_session(
         logger.info("Initialized")
 
 
-async def main(command_or_url: str, args: list[str], env: list[tuple[str, str]]):
+async def main(command_or_url: str, args: List[str], env: List[Tuple[str, str]]):
     env_dict = dict(env)
 
     if urlparse(command_or_url).scheme in ("http", "https"):

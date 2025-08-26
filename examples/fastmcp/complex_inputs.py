@@ -4,9 +4,10 @@ FastMCP Complex inputs Example
 Demonstrates validation via pydantic with complex models.
 """
 
-from typing import Annotated
+from typing import List
 
 from pydantic import BaseModel, Field
+from typing_extensions import Annotated
 
 from mcp.server.fastmcp import FastMCP
 
@@ -17,14 +18,14 @@ class ShrimpTank(BaseModel):
     class Shrimp(BaseModel):
         name: Annotated[str, Field(max_length=10)]
 
-    shrimp: list[Shrimp]
+    shrimp: List[Shrimp]
 
 
 @mcp.tool()
 def name_shrimp(
     tank: ShrimpTank,
     # You can use pydantic Field in function signatures for validation.
-    extra_names: Annotated[list[str], Field(max_length=10)],
-) -> list[str]:
+    extra_names: Annotated[List[str], Field(max_length=10)],
+) -> List[str]:
     """List all shrimp names in the tank"""
     return [shrimp.name for shrimp in tank.shrimp] + extra_names

@@ -1,9 +1,8 @@
 import logging
-from collections.abc import Callable
 from contextlib import AsyncExitStack
 from datetime import timedelta
 from types import TracebackType
-from typing import Any, Generic, TypeVar
+from typing import Any, Callable, Dict, Generic, Type, TypeVar, Union
 
 import anyio
 import anyio.lowlevel
@@ -39,7 +38,7 @@ ReceiveNotificationT = TypeVar(
     "ReceiveNotificationT", ClientNotification, ServerNotification
 )
 
-RequestId = str | int
+RequestId = Union[str, int]
 
 
 class RequestResponder(Generic[ReceiveRequestT, SendResultT]):
@@ -61,7 +60,7 @@ class RequestResponder(Generic[ReceiveRequestT, SendResultT]):
     def __init__(
         self,
         request_id: RequestId,
-        request_meta: RequestParams.Meta | None,
+        request_meta: Union[RequestParams.Meta, None],
         request: ReceiveRequestT,
         session: """BaseSession[
             SendRequestT,
@@ -90,9 +89,9 @@ class RequestResponder(Generic[ReceiveRequestT, SendResultT]):
 
     def __exit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
+        exc_type: Union[Type[BaseException], None],
+        exc_val: Union[BaseException, None],
+        exc_tb: Union[TracebackType, None],
     ) -> None:
         """Exit the context manager, performing cleanup and notifying completion."""
         try:
@@ -104,7 +103,7 @@ class RequestResponder(Generic[ReceiveRequestT, SendResultT]):
                 raise RuntimeError("No active cancel scope")
             self._cancel_scope.__exit__(exc_type, exc_val, exc_tb)
 
-    async def respond(self, response: SendResultT | ErrorData) -> None:
+    async def respond(self, response: Union[SendResultT, ErrorData]) -> None:
         """Send a response for this request.
 
         Must be called within a context manager block.
@@ -164,20 +163,20 @@ class BaseSession(
     messages when entered.
     """
 
-    _response_streams: dict[
-        RequestId, MemoryObjectSendStream[JSONRPCResponse | JSONRPCError]
+    _response_streams: Dict[
+        RequestId, MemoryObjectSendStream[Union[JSONRPCResponse, JSONRPCError]]
     ]
     _request_id: int
-    _in_flight: dict[RequestId, RequestResponder[ReceiveRequestT, SendResultT]]
+    _in_flight: Dict[RequestId, RequestResponder[ReceiveRequestT, SendResultT]]
 
     def __init__(
         self,
-        read_stream: MemoryObjectReceiveStream[JSONRPCMessage | Exception],
+        read_stream: MemoryObjectReceiveStream[Union[JSONRPCMessage, Exception]],
         write_stream: MemoryObjectSendStream[JSONRPCMessage],
-        receive_request_type: type[ReceiveRequestT],
-        receive_notification_type: type[ReceiveNotificationT],
+        receive_request_type: Type[ReceiveRequestT],
+        receive_notification_type: Type[ReceiveNotificationT],
         # If none, reading will never time out
-        read_timeout_seconds: timedelta | None = None,
+        read_timeout_seconds: Union[timedelta, None] = None,
     ) -> None:
         self._read_stream = read_stream
         self._write_stream = write_stream
@@ -198,10 +197,10 @@ class BaseSession(
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> bool | None:
+        exc_type: Union[Type[BaseException], None],
+        exc_val: Union[BaseException, None],
+        exc_tb: Union[TracebackType, None],
+    ) -> Union[bool, None]:
         await self._exit_stack.aclose()
         # Using BaseSession as a context manager should not block on exit (this
         # would be very surprising behavior), so make sure to cancel the tasks
@@ -212,7 +211,7 @@ class BaseSession(
     async def send_request(
         self,
         request: SendRequestT,
-        result_type: type[ReceiveResultT],
+        result_type: Type[ReceiveResultT],
     ) -> ReceiveResultT:
         """
         Sends a request and wait for a response. Raises an McpError if the
@@ -226,7 +225,7 @@ class BaseSession(
         self._request_id = request_id + 1
 
         response_stream, response_stream_reader = anyio.create_memory_object_stream[
-            JSONRPCResponse | JSONRPCError
+            Union[JSONRPCResponse, JSONRPCError]
         ](1)
         self._response_streams[request_id] = response_stream
 
@@ -280,7 +279,7 @@ class BaseSession(
         await self._write_stream.send(JSONRPCMessage(jsonrpc_notification))
 
     async def _send_response(
-        self, request_id: RequestId, response: SendResultT | ErrorData
+        self, request_id: RequestId, response: Union[SendResultT, ErrorData]
     ) -> None:
         if isinstance(response, ErrorData):
             jsonrpc_error = JSONRPCError(jsonrpc="2.0", id=request_id, error=response)
@@ -296,68 +295,70 @@ class BaseSession(
             await self._write_stream.send(JSONRPCMessage(jsonrpc_response))
 
     async def _receive_loop(self) -> None:
-        async with (
-            self._read_stream,
-            self._write_stream,
-        ):
-            async for message in self._read_stream:
-                if isinstance(message, Exception):
-                    await self._handle_incoming(message)
-                elif isinstance(message.root, JSONRPCRequest):
-                    validated_request = self._receive_request_type.model_validate(
-                        message.root.model_dump(
-                            by_alias=True, mode="json", exclude_none=True
-                        )
-                    )
-
-                    responder = RequestResponder(
-                        request_id=message.root.id,
-                        request_meta=validated_request.root.params.meta
-                        if validated_request.root.params
-                        else None,
-                        request=validated_request,
-                        session=self,
-                        on_complete=lambda r: self._in_flight.pop(r.request_id, None),
-                    )
-
-                    self._in_flight[responder.request_id] = responder
-                    await self._received_request(responder)
-
-                    if not responder._completed:  # type: ignore[reportPrivateUsage]
-                        await self._handle_incoming(responder)
-
-                elif isinstance(message.root, JSONRPCNotification):
-                    try:
-                        notification = self._receive_notification_type.model_validate(
+        async with self._read_stream:
+            async with self._write_stream:
+                async for message in self._read_stream:
+                    if isinstance(message, Exception):
+                        await self._handle_incoming(message)
+                    elif isinstance(message.root, JSONRPCRequest):
+                        validated_request = self._receive_request_type.model_validate(
                             message.root.model_dump(
                                 by_alias=True, mode="json", exclude_none=True
                             )
                         )
-                        # Handle cancellation notifications
-                        if isinstance(notification.root, CancelledNotification):
-                            cancelled_id = notification.root.params.requestId
-                            if cancelled_id in self._in_flight:
-                                await self._in_flight[cancelled_id].cancel()
-                        else:
-                            await self._received_notification(notification)
-                            await self._handle_incoming(notification)
-                    except Exception as e:
-                        # For other validation errors, log and continue
-                        logging.warning(
-                            f"Failed to validate notification: {e}. "
-                            f"Message was: {message.root}"
+
+                        responder = RequestResponder(
+                            request_id=message.root.id,
+                            request_meta=validated_request.root.params.meta
+                            if validated_request.root.params
+                            else None,
+                            request=validated_request,
+                            session=self,
+                            on_complete=lambda r: self._in_flight.pop(
+                                r.request_id, None
+                            ),
                         )
-                else:  # Response or error
-                    stream = self._response_streams.pop(message.root.id, None)
-                    if stream:
-                        await stream.send(message.root)
-                    else:
-                        await self._handle_incoming(
-                            RuntimeError(
-                                "Received response with an unknown "
-                                f"request ID: {message}"
+
+                        self._in_flight[responder.request_id] = responder
+                        await self._received_request(responder)
+
+                        if not responder._completed:  # type: ignore[reportPrivateUsage]
+                            await self._handle_incoming(responder)
+
+                    elif isinstance(message.root, JSONRPCNotification):
+                        try:
+                            notification = (
+                                self._receive_notification_type.model_validate(
+                                    message.root.model_dump(
+                                        by_alias=True, mode="json", exclude_none=True
+                                    )
+                                )
                             )
-                        )
+                            # Handle cancellation notifications
+                            if isinstance(notification.root, CancelledNotification):
+                                cancelled_id = notification.root.params.requestId
+                                if cancelled_id in self._in_flight:
+                                    await self._in_flight[cancelled_id].cancel()
+                            else:
+                                await self._received_notification(notification)
+                                await self._handle_incoming(notification)
+                        except Exception as e:
+                            # For other validation errors, log and continue
+                            logging.warning(
+                                f"Failed to validate notification: {e}. "
+                                f"Message was: {message.root}"
+                            )
+                    else:  # Response or error
+                        stream = self._response_streams.pop(message.root.id, None)
+                        if stream:
+                            await stream.send(message.root)
+                        else:
+                            await self._handle_incoming(
+                                RuntimeError(
+                                    "Received response with an unknown "
+                                    f"request ID: {message}"
+                                )
+                            )
 
     async def _received_request(
         self, responder: RequestResponder[ReceiveRequestT, SendResultT]
@@ -377,7 +378,10 @@ class BaseSession(
         """
 
     async def send_progress_notification(
-        self, progress_token: str | int, progress: float, total: float | None = None
+        self,
+        progress_token: Union[str, int],
+        progress: float,
+        total: Union[float, None] = None,
     ) -> None:
         """
         Sends a progress notification for a request that is currently being
@@ -386,9 +390,11 @@ class BaseSession(
 
     async def _handle_incoming(
         self,
-        req: RequestResponder[ReceiveRequestT, SendResultT]
-        | ReceiveNotificationT
-        | Exception,
+        req: Union[
+            RequestResponder[ReceiveRequestT, SendResultT],
+            ReceiveNotificationT,
+            Exception,
+        ],
     ) -> None:
         """A generic handler for incoming messages. Overwritten by subclasses."""
         pass

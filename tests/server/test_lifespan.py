@@ -1,7 +1,7 @@
 """Tests for lifespan functionality in both low-level and FastMCP servers."""
 
-from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import AsyncIterator, Dict
 
 import anyio
 import pytest
@@ -25,7 +25,7 @@ async def test_lowlevel_server_lifespan():
     """Test that lifespan works in low-level server."""
 
     @asynccontextmanager
-    async def test_lifespan(server: Server) -> AsyncIterator[dict[str, bool]]:
+    async def test_lifespan(server: Server) -> AsyncIterator[Dict[str, bool]]:
         """Test lifespan context that tracks startup/shutdown."""
         context = {"started": False, "shutdown": False}
         try:
@@ -50,77 +50,79 @@ async def test_lowlevel_server_lifespan():
         return [{"type": "text", "text": "true"}]
 
     # Run server in background task
-    async with (
-        anyio.create_task_group() as tg,
-        send_stream1,
-        receive_stream1,
-        send_stream2,
-        receive_stream2,
-    ):
+    async with anyio.create_task_group() as tg:
+        async with send_stream1:
+            async with receive_stream1:
+                async with send_stream2:
+                    async with receive_stream2:
 
-        async def run_server():
-            await server.run(
-                receive_stream1,
-                send_stream2,
-                InitializationOptions(
-                    server_name="test",
-                    server_version="0.1.0",
-                    capabilities=server.get_capabilities(
-                        notification_options=NotificationOptions(),
-                        experimental_capabilities={},
-                    ),
-                ),
-                raise_exceptions=True,
-            )
+                        async def run_server():
+                            await server.run(
+                                receive_stream1,
+                                send_stream2,
+                                InitializationOptions(
+                                    server_name="test",
+                                    server_version="0.1.0",
+                                    capabilities=server.get_capabilities(
+                                        notification_options=NotificationOptions(),
+                                        experimental_capabilities={},
+                                    ),
+                                ),
+                                raise_exceptions=True,
+                            )
 
-        tg.start_soon(run_server)
+                        tg.start_soon(run_server)
 
-        # Initialize the server
-        params = InitializeRequestParams(
-            protocolVersion="2024-11-05",
-            capabilities=ClientCapabilities(),
-            clientInfo=Implementation(name="test-client", version="0.1.0"),
-        )
-        await send_stream1.send(
-            JSONRPCMessage(
-                root=JSONRPCRequest(
-                    jsonrpc="2.0",
-                    id=1,
-                    method="initialize",
-                    params=TypeAdapter(InitializeRequestParams).dump_python(params),
-                )
-            )
-        )
-        response = await receive_stream2.receive()
+                        # Initialize the server
+                        params = InitializeRequestParams(
+                            protocolVersion="2024-11-05",
+                            capabilities=ClientCapabilities(),
+                            clientInfo=Implementation(
+                                name="test-client", version="0.1.0"
+                            ),
+                        )
+                        await send_stream1.send(
+                            JSONRPCMessage(
+                                root=JSONRPCRequest(
+                                    jsonrpc="2.0",
+                                    id=1,
+                                    method="initialize",
+                                    params=TypeAdapter(
+                                        InitializeRequestParams
+                                    ).dump_python(params),
+                                )
+                            )
+                        )
+                        response = await receive_stream2.receive()
 
-        # Send initialized notification
-        await send_stream1.send(
-            JSONRPCMessage(
-                root=JSONRPCNotification(
-                    jsonrpc="2.0",
-                    method="notifications/initialized",
-                )
-            )
-        )
+                        # Send initialized notification
+                        await send_stream1.send(
+                            JSONRPCMessage(
+                                root=JSONRPCNotification(
+                                    jsonrpc="2.0",
+                                    method="notifications/initialized",
+                                )
+                            )
+                        )
 
-        # Call the tool to verify lifespan context
-        await send_stream1.send(
-            JSONRPCMessage(
-                root=JSONRPCRequest(
-                    jsonrpc="2.0",
-                    id=2,
-                    method="tools/call",
-                    params={"name": "check_lifespan", "arguments": {}},
-                )
-            )
-        )
+                        # Call the tool to verify lifespan context
+                        await send_stream1.send(
+                            JSONRPCMessage(
+                                root=JSONRPCRequest(
+                                    jsonrpc="2.0",
+                                    id=2,
+                                    method="tools/call",
+                                    params={"name": "check_lifespan", "arguments": {}},
+                                )
+                            )
+                        )
 
-        # Get response and verify
-        response = await receive_stream2.receive()
-        assert response.root.result["content"][0]["text"] == "true"
+                        # Get response and verify
+                        response = await receive_stream2.receive()
+                        assert response.root.result["content"][0]["text"] == "true"
 
-        # Cancel server task
-        tg.cancel_scope.cancel()
+                        # Cancel server task
+                        tg.cancel_scope.cancel()
 
 
 @pytest.mark.anyio
@@ -153,67 +155,69 @@ async def test_fastmcp_server_lifespan():
         return True
 
     # Run server in background task
-    async with (
-        anyio.create_task_group() as tg,
-        send_stream1,
-        receive_stream1,
-        send_stream2,
-        receive_stream2,
-    ):
+    async with anyio.create_task_group() as tg:
+        async with send_stream1:
+            async with receive_stream1:
+                async with send_stream2:
+                    async with receive_stream2:
 
-        async def run_server():
-            await server._mcp_server.run(
-                receive_stream1,
-                send_stream2,
-                server._mcp_server.create_initialization_options(),
-                raise_exceptions=True,
-            )
+                        async def run_server():
+                            await server._mcp_server.run(
+                                receive_stream1,
+                                send_stream2,
+                                server._mcp_server.create_initialization_options(),
+                                raise_exceptions=True,
+                            )
 
-        tg.start_soon(run_server)
+                        tg.start_soon(run_server)
 
-        # Initialize the server
-        params = InitializeRequestParams(
-            protocolVersion="2024-11-05",
-            capabilities=ClientCapabilities(),
-            clientInfo=Implementation(name="test-client", version="0.1.0"),
-        )
-        await send_stream1.send(
-            JSONRPCMessage(
-                root=JSONRPCRequest(
-                    jsonrpc="2.0",
-                    id=1,
-                    method="initialize",
-                    params=TypeAdapter(InitializeRequestParams).dump_python(params),
-                )
-            )
-        )
-        response = await receive_stream2.receive()
+                        # Initialize the server
+                        params = InitializeRequestParams(
+                            protocolVersion="2024-11-05",
+                            capabilities=ClientCapabilities(),
+                            clientInfo=Implementation(
+                                name="test-client", version="0.1.0"
+                            ),
+                        )
+                        await send_stream1.send(
+                            JSONRPCMessage(
+                                root=JSONRPCRequest(
+                                    jsonrpc="2.0",
+                                    id=1,
+                                    method="initialize",
+                                    params=TypeAdapter(
+                                        InitializeRequestParams
+                                    ).dump_python(params),
+                                )
+                            )
+                        )
+                        response = await receive_stream2.receive()
 
-        # Send initialized notification
-        await send_stream1.send(
-            JSONRPCMessage(
-                root=JSONRPCNotification(
-                    jsonrpc="2.0",
-                    method="notifications/initialized",
-                )
-            )
-        )
+                        # Send initialized notification
+                        await send_stream1.send(
+                            JSONRPCMessage(
+                                root=JSONRPCNotification(
+                                    jsonrpc="2.0",
+                                    method="notifications/initialized",
+                                )
+                            )
+                        )
 
-        # Call the tool to verify lifespan context
-        await send_stream1.send(
-            JSONRPCMessage(
-                root=JSONRPCRequest(
-                    jsonrpc="2.0",
-                    id=2,
-                    method="tools/call",
-                    params={"name": "check_lifespan", "arguments": {}},
-                )
-            )
-        )
+                        # Call the tool to verify lifespan context
+                        await send_stream1.send(
+                            JSONRPCMessage(
+                                root=JSONRPCRequest(
+                                    jsonrpc="2.0",
+                                    id=2,
+                                    method="tools/call",
+                                    params={"name": "check_lifespan", "arguments": {}},
+                                )
+                            )
+                        )
 
-        # Get response and verify
-        response = await receive_stream2.receive()
-        assert response.root.result["content"][0]["text"] == "true"
+                        # Get response and verify
+                        response = await receive_stream2.receive()
+                        assert response.root.result["content"][0]["text"] == "true"
 
-        # Cancel server task
-        tg.cancel_scope.cancel()
+                        # Cancel server task
+                        tg.cancel_scope.cancel()

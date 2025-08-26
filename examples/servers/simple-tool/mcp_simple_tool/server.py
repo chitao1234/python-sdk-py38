@@ -1,3 +1,5 @@
+from typing import List, Union
+
 import anyio
 import click
 import httpx
@@ -7,7 +9,7 @@ from mcp.server.lowlevel import Server
 
 async def fetch_website(
     url: str,
-) -> list[types.TextContent | types.ImageContent | types.EmbeddedResource]:
+) -> List[Union[types.TextContent, types.ImageContent, types.EmbeddedResource]]:
     headers = {
         "User-Agent": "MCP Test Server (github.com/modelcontextprotocol/python-sdk)"
     }
@@ -31,7 +33,7 @@ def main(port: int, transport: str) -> int:
     @app.call_tool()
     async def fetch_tool(
         name: str, arguments: dict
-    ) -> list[types.TextContent | types.ImageContent | types.EmbeddedResource]:
+    ) -> List[Union[types.TextContent, types.ImageContent, types.EmbeddedResource]]:
         if name != "fetch":
             raise ValueError(f"Unknown tool: {name}")
         if "url" not in arguments:
@@ -39,7 +41,7 @@ def main(port: int, transport: str) -> int:
         return await fetch_website(arguments["url"])
 
     @app.list_tools()
-    async def list_tools() -> list[types.Tool]:
+    async def list_tools() -> List[types.Tool]:
         return [
             types.Tool(
                 name="fetch",

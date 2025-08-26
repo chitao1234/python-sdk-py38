@@ -10,7 +10,7 @@ After the fix, the test should PASS.
 """
 
 import base64
-from typing import cast
+from typing import List, cast
 
 import pytest
 from pydantic import AnyUrl
@@ -46,7 +46,7 @@ async def test_server_base64_encoding_issue():
 
     # Register a resource handler that returns our test data
     @server.read_resource()
-    async def read_resource(uri: AnyUrl) -> list[ReadResourceContents]:
+    async def read_resource(uri: AnyUrl) -> List[ReadResourceContents]:
         return [
             ReadResourceContents(
                 content=binary_data, mime_type="application/octet-stream"

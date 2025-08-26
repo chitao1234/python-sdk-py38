@@ -1,8 +1,9 @@
-from typing import Annotated
+from typing import List, Union
 
 import annotated_types
 import pytest
 from pydantic import BaseModel, Field
+from typing_extensions import Annotated
 
 from mcp.server.fastmcp.utilities.func_metadata import func_metadata
 
@@ -24,10 +25,10 @@ def complex_arguments_fn(
     an_int: int,
     must_be_none: None,
     must_be_none_dumb_annotation: Annotated[None, "blah"],
-    list_of_ints: list[int],
+    list_of_ints: List[int],
     # list[str] | str is an interesting case because if it comes in as JSON like
     # "[\"a\", \"b\"]" then it will be naively parsed as a string.
-    list_str_or_str: list[str] | str,
+    list_str_or_str: Union[List[str], str],
     an_int_annotated_with_field: Annotated[
         int, Field(description="An int with a field")
     ],
@@ -156,7 +157,7 @@ def test_str_vs_list_str():
     We want to make sure it's kept as a python string.
     """
 
-    def func_with_str_types(str_or_list: str | list[str]):
+    def func_with_str_types(str_or_list: Union[str, List[str]]):
         return str_or_list
 
     meta = func_metadata(func_with_str_types)

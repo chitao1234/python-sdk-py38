@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Callable
-from typing import Any
+from typing import Any, Callable, Dict, Union
 
 from pydantic import BaseModel, Field, TypeAdapter, validate_call
 
@@ -19,12 +18,14 @@ class ResourceTemplate(BaseModel):
         description="URI template with parameters (e.g. weather://{city}/current)"
     )
     name: str = Field(description="Name of the resource")
-    description: str | None = Field(description="Description of what the resource does")
+    description: Union[str, None] = Field(
+        description="Description of what the resource does"
+    )
     mime_type: str = Field(
         default="text/plain", description="MIME type of the resource content"
     )
     fn: Callable[..., Any] = Field(exclude=True)
-    parameters: dict[str, Any] = Field(
+    parameters: Dict[str, Any] = Field(
         description="JSON schema for function parameters"
     )
 
@@ -33,9 +34,9 @@ class ResourceTemplate(BaseModel):
         cls,
         fn: Callable[..., Any],
         uri_template: str,
-        name: str | None = None,
-        description: str | None = None,
-        mime_type: str | None = None,
+        name: Union[str, None] = None,
+        description: Union[str, None] = None,
+        mime_type: Union[str, None] = None,
     ) -> ResourceTemplate:
         """Create a template from a function."""
         func_name = name or fn.__name__
@@ -57,7 +58,7 @@ class ResourceTemplate(BaseModel):
             parameters=parameters,
         )
 
-    def matches(self, uri: str) -> dict[str, Any] | None:
+    def matches(self, uri: str) -> Union[Dict[str, Any], None]:
         """Check if URI matches template and extract parameters."""
         # Convert template to regex pattern
         pattern = self.uri_template.replace("{", "(?P<").replace("}", ">[^/]+)")
@@ -66,7 +67,7 @@ class ResourceTemplate(BaseModel):
             return match.groupdict()
         return None
 
-    async def create_resource(self, uri: str, params: dict[str, Any]) -> Resource:
+    async def create_resource(self, uri: str, params: Dict[str, Any]) -> Resource:
         """Create a resource from the template with the given parameters."""
         try:
             # Call function and check if result is a coroutine

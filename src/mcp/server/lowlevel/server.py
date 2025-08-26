@@ -69,9 +69,20 @@ from __future__ import annotations as _annotations
 import contextvars
 import logging
 import warnings
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
-from typing import Any, Generic, TypeVar
+from contextlib import AsyncExitStack, asynccontextmanager
+from typing import (
+    Any,
+    AsyncContextManager,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Dict,
+    Generic,
+    Iterable,
+    List,
+    TypeVar,
+    Union,
+)
 
 import anyio
 from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
@@ -125,29 +136,29 @@ class Server(Generic[LifespanResultT]):
     def __init__(
         self,
         name: str,
-        version: str | None = None,
-        instructions: str | None = None,
+        version: Union[str, None] = None,
+        instructions: Union[str, None] = None,
         lifespan: Callable[
-            [Server[LifespanResultT]], AbstractAsyncContextManager[LifespanResultT]
+            [Server[LifespanResultT]], AsyncContextManager[LifespanResultT]
         ] = lifespan,
     ):
         self.name = name
         self.version = version
         self.instructions = instructions
         self.lifespan = lifespan
-        self.request_handlers: dict[
+        self.request_handlers: Dict[
             type, Callable[..., Awaitable[types.ServerResult]]
         ] = {
             types.PingRequest: _ping_handler,
         }
-        self.notification_handlers: dict[type, Callable[..., Awaitable[None]]] = {}
+        self.notification_handlers: Dict[type, Callable[..., Awaitable[None]]] = {}
         self.notification_options = NotificationOptions()
         logger.debug(f"Initializing server '{name}'")
 
     def create_initialization_options(
         self,
-        notification_options: NotificationOptions | None = None,
-        experimental_capabilities: dict[str, dict[str, Any]] | None = None,
+        notification_options: Union[NotificationOptions, None] = None,
+        experimental_capabilities: Union[Dict[str, Dict[str, Any]], None] = None,
     ) -> InitializationOptions:
         """Create initialization options from this server instance."""
 
@@ -174,7 +185,7 @@ class Server(Generic[LifespanResultT]):
     def get_capabilities(
         self,
         notification_options: NotificationOptions,
-        experimental_capabilities: dict[str, dict[str, Any]],
+        experimental_capabilities: Dict[str, Dict[str, Any]],
     ) -> types.ServerCapabilities:
         """Convert existing handlers to a ServerCapabilities object."""
         prompts_capability = None
@@ -218,7 +229,7 @@ class Server(Generic[LifespanResultT]):
         return request_ctx.get()
 
     def list_prompts(self):
-        def decorator(func: Callable[[], Awaitable[list[types.Prompt]]]):
+        def decorator(func: Callable[[], Awaitable[List[types.Prompt]]]):
             logger.debug("Registering handler for PromptListRequest")
 
             async def handler(_: Any):
@@ -233,7 +244,7 @@ class Server(Generic[LifespanResultT]):
     def get_prompt(self):
         def decorator(
             func: Callable[
-                [str, dict[str, str] | None], Awaitable[types.GetPromptResult]
+                [str, Union[Dict[str, str], None]], Awaitable[types.GetPromptResult]
             ],
         ):
             logger.debug("Registering handler for GetPromptRequest")
@@ -248,7 +259,7 @@ class Server(Generic[LifespanResultT]):
         return decorator
 
     def list_resources(self):
-        def decorator(func: Callable[[], Awaitable[list[types.Resource]]]):
+        def decorator(func: Callable[[], Awaitable[List[types.Resource]]]):
             logger.debug("Registering handler for ListResourcesRequest")
 
             async def handler(_: Any):
@@ -263,7 +274,7 @@ class Server(Generic[LifespanResultT]):
         return decorator
 
     def list_resource_templates(self):
-        def decorator(func: Callable[[], Awaitable[list[types.ResourceTemplate]]]):
+        def decorator(func: Callable[[], Awaitable[List[types.ResourceTemplate]]]):
             logger.debug("Registering handler for ListResourceTemplatesRequest")
 
             async def handler(_: Any):
@@ -280,7 +291,8 @@ class Server(Generic[LifespanResultT]):
     def read_resource(self):
         def decorator(
             func: Callable[
-                [AnyUrl], Awaitable[str | bytes | Iterable[ReadResourceContents]]
+                [AnyUrl],
+                Awaitable[Union[Union[str, bytes], Iterable[ReadResourceContents]]],
             ],
         ):
             logger.debug("Registering handler for ReadResourceRequest")
@@ -288,46 +300,48 @@ class Server(Generic[LifespanResultT]):
             async def handler(req: types.ReadResourceRequest):
                 result = await func(req.params.uri)
 
-                def create_content(data: str | bytes, mime_type: str | None):
-                    match data:
-                        case str() as data:
-                            return types.TextResourceContents(
-                                uri=req.params.uri,
-                                text=data,
-                                mimeType=mime_type or "text/plain",
-                            )
-                        case bytes() as data:
-                            import base64
+                def create_content(
+                    data: Union[str, bytes], mime_type: Union[str, None]
+                ):
+                    if isinstance(data, str):
+                        return types.TextResourceContents(
+                            uri=req.params.uri,
+                            text=data,
+                            mimeType=mime_type or "text/plain",
+                        )
+                    elif isinstance(data, bytes):
+                        import base64
 
-                            return types.BlobResourceContents(
-                                uri=req.params.uri,
-                                blob=base64.b64encode(data).decode(),
-                                mimeType=mime_type or "application/octet-stream",
-                            )
+                        return types.BlobResourceContents(
+                            uri=req.params.uri,
+                            blob=base64.b64encode(data).decode(),
+                            mimeType=mime_type or "application/octet-stream",
+                        )
 
-                match result:
-                    case str() | bytes() as data:
-                        warnings.warn(
-                            "Returning str or bytes from read_resource is deprecated. "
-                            "Use Iterable[ReadResourceContents] instead.",
-                            DeprecationWarning,
-                            stacklevel=2,
+                if isinstance(result, (str, bytes)):
+                    data = result
+                    warnings.warn(
+                        "Returning str or bytes from read_resource is deprecated. "
+                        "Use Iterable[ReadResourceContents] instead.",
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+                    content = create_content(data, None)
+                elif isinstance(result, Iterable):
+                    contents = result
+                    contents_list = [
+                        create_content(content_item.content, content_item.mime_type)
+                        for content_item in contents
+                    ]
+                    return types.ServerResult(
+                        types.ReadResourceResult(
+                            contents=contents_list,
                         )
-                        content = create_content(data, None)
-                    case Iterable() as contents:
-                        contents_list = [
-                            create_content(content_item.content, content_item.mime_type)
-                            for content_item in contents
-                        ]
-                        return types.ServerResult(
-                            types.ReadResourceResult(
-                                contents=contents_list,
-                            )
-                        )
-                    case _:
-                        raise ValueError(
-                            f"Unexpected return type from read_resource: {type(result)}"
-                        )
+                    )
+                else:
+                    raise ValueError(
+                        f"Unexpected return type from read_resource: {type(result)}"
+                    )
 
                 return types.ServerResult(
                     types.ReadResourceResult(
@@ -380,7 +394,7 @@ class Server(Generic[LifespanResultT]):
         return decorator
 
     def list_tools(self):
-        def decorator(func: Callable[[], Awaitable[list[types.Tool]]]):
+        def decorator(func: Callable[[], Awaitable[List[types.Tool]]]):
             logger.debug("Registering handler for ListToolsRequest")
 
             async def handler(_: Any):
@@ -398,7 +412,10 @@ class Server(Generic[LifespanResultT]):
                 ...,
                 Awaitable[
                     Iterable[
-                        types.TextContent | types.ImageContent | types.EmbeddedResource
+                        Union[
+                            Union[types.TextContent, types.ImageContent],
+                            types.EmbeddedResource,
+                        ]
                     ]
                 ],
             ],
@@ -426,7 +443,9 @@ class Server(Generic[LifespanResultT]):
 
     def progress_notification(self):
         def decorator(
-            func: Callable[[str | int, float, float | None], Awaitable[None]],
+            func: Callable[
+                [Union[str, int], float, Union[float, None]], Awaitable[None]
+            ],
         ):
             logger.debug("Registering handler for ProgressNotification")
 
@@ -446,10 +465,10 @@ class Server(Generic[LifespanResultT]):
         def decorator(
             func: Callable[
                 [
-                    types.PromptReference | types.ResourceReference,
+                    Union[types.PromptReference, types.ResourceReference],
                     types.CompletionArgument,
                 ],
-                Awaitable[types.Completion | None],
+                Awaitable[Union[types.Completion, None]],
             ],
         ):
             logger.debug("Registering handler for CompleteRequest")
@@ -471,7 +490,7 @@ class Server(Generic[LifespanResultT]):
 
     async def run(
         self,
-        read_stream: MemoryObjectReceiveStream[types.JSONRPCMessage | Exception],
+        read_stream: MemoryObjectReceiveStream[Union[types.JSONRPCMessage, Exception]],
         write_stream: MemoryObjectSendStream[types.JSONRPCMessage],
         initialization_options: InitializationOptions,
         # When False, exceptions are returned as messages to the client.
@@ -509,16 +528,17 @@ class Server(Generic[LifespanResultT]):
     ):
         with warnings.catch_warnings(record=True) as w:
             # TODO(Marcelo): We should be checking if message is Exception here.
-            match message:  # type: ignore[reportMatchNotExhaustive]
-                case (
-                    RequestResponder(request=types.ClientRequest(root=req)) as responder
-                ):
-                    with responder:
-                        await self._handle_request(
-                            message, req, session, lifespan_context, raise_exceptions
-                        )
-                case types.ClientNotification(root=notify):
-                    await self._handle_notification(notify)
+            if isinstance(message, RequestResponder) and isinstance(
+                message.request, types.ClientRequest
+            ):
+                req = message.request.root
+                with message:
+                    await self._handle_request(
+                        message, req, session, lifespan_context, raise_exceptions
+                    )
+            elif isinstance(message, types.ClientNotification):
+                notify = message.root
+                await self._handle_notification(notify)
 
             for warning in w:
                 logger.info(f"Warning: {warning.category.__name__}: {warning.message}")
